@@ -1,4 +1,4 @@
-// Ayanokoji Instagram bot. Developer, creator, owner: Paras Sharma
+// Paras Bot Instagram bot. Developer, creator, owner: Paras Sharma
 import { Buffer } from "node:buffer";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { PERSONA } from "./persona.js";
@@ -91,7 +91,19 @@ async function command(user: string, text: string) {
   }
   if (!state.active) return true; // logout ke baad sab chup
 
-  if (cmd === "/help") await send(user, "/train - practice\n/stop 30 - 30 minute chup\n/start - wapas\n/reset - purani baat hatao");
+  if (cmd === "/help") await send(user, "/train - practice\n/quiz - chhota quiz\n/stop 30 - 30 minute chup\n/start - wapas\n/reset - purani baat hatao");
+  else if (cmd === "/quiz") {
+    const qs = [["2, 4, 8, 16 ke baad kya?", "32"], ["India ki rajdhani kya hai?", "delhi"], ["Ek ghante mein kitne minute?", "60"], ["Paani ka formula kya hai?", "h2o"]];
+    const q = qs[Math.floor(Math.random() * qs.length)];
+    await save(`quiz:${user}`, q[1]);
+    await send(user, `Quiz: ${q[0]}`);
+  } else if (cmd === "/report") {
+    if (state.admin !== user) await send(user, "Report sirf admin ke liye hai. Pehle /login karo.");
+    else {
+      const st = (await load(`stats:${new Date().toISOString().slice(0, 10)}`)) ?? { count: 0, users: [] };
+      await send(user, `Aaj ki report: ${st.count} message, ${st.users.length} user.`);
+    }
+  }
   else if (cmd === "/stop") {
     const mins = Math.min(Math.max(parseInt(rest[0], 10) || 60, 1), 1440);
     await save(`pause:${user}`, Date.now() + mins * 60_000);
@@ -115,7 +127,34 @@ async function loadPhoto(url: string) {
   return { type: "image_url", image_url: { url: `data:${type};base64,${bytes.toString("base64")}` } };
 }
 
+
+const SPAM = ["gali", "bc", "mc", "chutiya", "madarchod", "bhenchod", "free followers", "earn money", "crypto giveaway"];
+async function transcribe(url: string) {
+  const res = await fetch(url);
+  if (!res.ok) return "";
+  const form = new FormData();
+  form.append("file", new Blob([await res.arrayBuffer()]), "voice.mp4");
+  form.append("model", "whisper-large-v3-turbo");
+  const out = await fetch(`${GROQ}/audio/transcriptions`, { method: "POST", headers: { Authorization: `Bearer ${env("GROQ_API_KEY")}` }, body: form });
+  return out.ok ? ((await out.json()).text ?? "") : "";
+}
+async function linkText(url: string) {
+  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+  if (!res.ok) return "";
+  const html = (await res.text()).slice(0, 200_000);
+  return html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 2000);
+}
+async function groqReply(messages: any[]) {
+  const res = await fetch(`${GROQ}/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("GROQ_API_KEY")}` },
+    body: JSON.stringify({ model: env("GROQ_MODEL") || "qwen/qwen3.8-27b", reasoning_format: "hidden", temperature: 0.6, messages }),
+  });
+  if (!res.ok) { console.error("Groq", res.status, await res.text()); return ""; }
+  return (await res.json()).choices?.[0]?.message?.content?.trim() ?? "";
+}
 async function handle(event: any) {
+  if (event.mention && event.sender?.id) { await send(event.sender.id, "Story mention ke liye shukriya. Main Paras Bot hoon."); return; }
   const msg = event.message;
   if (!msg || msg.is_deleted || !(await claim(msg.mid))) return;
 
@@ -136,33 +175,50 @@ async function handle(event: any) {
   const times = ((await load(`rate:${user}`)) ?? []).filter((t: number) => Date.now() - t < 60_000);
   if (times.length >= 15) return;
   await save(`rate:${user}`, [...times, Date.now()]);
+  const lower = (msg.text ?? "").toLowerCase();
+  if (SPAM.some((w) => lower.includes(w))) return;
+  const quizAns = await load(`quiz:${user}`);
+  if (quizAns && msg.text && !msg.text.startsWith("/")) {
+    await save(`quiz:${user}`, null);
+    await send(user, lower.trim() === quizAns ? "Sahi jawab." : `Galat. Sahi jawab: ${quizAns}`);
+    return;
+  }
+  const day = new Date().toISOString().slice(0, 10);
+  const stats = (await load(`stats:${day}`)) ?? { count: 0, users: [] };
+  await save(`stats:${day}`, { count: stats.count + 1, users: [...new Set([...stats.users, user])] });
+  if (!(await load(`seen:${user}`))) {
+    await save(`seen:${user}`, Date.now());
+    await send(user, "Salaam. Main Paras Bot hoon, Paras Sharma ne banaya hai. Bolo, kya kaam hai?");
+  }
+  const profile = (await load(`profile:${user}`)) ?? {};
+  const nameMatch = (msg.text ?? "").match(/mera naam\s+([a-zA-Z]+)/i);
+  const likeMatch = (msg.text ?? "").match(/mujhe\s+(.{2,40}?)\s+pasand/i);
+  if (nameMatch) profile.name = nameMatch[1];
+  if (likeMatch) profile.likes = likeMatch[1];
+  if (event.sender?.username) profile.username = event.sender.username;
+  await save(`profile:${user}`, profile);
 
   const parts: any[] = [];
   if (msg.text) {
     const train = msg.text.trim().toLowerCase() === "/train";
     parts.push({ type: "text", text: train ? "Mujhe ek chhoti practice situation do (logic, decision ya emotion control) aur mere jawab ka intezaar karo." : msg.text });
+    const url = msg.text.match(/https?:\/\/\S+/)?.[0];
+    if (url) { const t = await linkText(url).catch(() => ""); if (t) parts.push({ type: "text", text: `[Link ka content, iska chhota summary do: ${t}]` }); }
   }
   for (const a of msg.attachments ?? []) {
     const photo = a.type === "image" && a.payload?.url ? await loadPhoto(a.payload.url).catch(() => null) : null;
-    parts.push(photo ?? { type: "text", text: `[User ne ${a.type} bheja. Tumne use dekha nahi. Chhota reply do, dekhne ka daava mat karo.]` });
+    if (photo) parts.push(photo);
+    else if ((a.type === "audio" || a.type === "voice") && a.payload?.url) {
+      const heard = await transcribe(a.payload.url).catch(() => "");
+      parts.push({ type: "text", text: heard ? `[Voice note mein user ne kaha: ${heard}] Iska jawab do.` : "[User ne voice note bheja, sun nahi paya. Chhota reply do.]" });
+    } else parts.push({ type: "text", text: `[User ne ${a.type} bheja, jaise reel/video/post. Tumne use dekha nahi. Chhota dostana reply do, dekhne ka daava mat karo.]` });
     if (a.payload?.title) parts.push({ type: "text", text: `Caption: ${a.payload.title}` });
   }
   if (!parts.length) return;
 
   const past = (await load(`chat:${user}`)) ?? [];
-  const res = await fetch(`${GROQ}/chat/completions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("GROQ_API_KEY")}` },
-    body: JSON.stringify({
-      model: env("GROQ_MODEL") || "qwen/qwen3.8-27b",
-      reasoning_format: "hidden",
-      temperature: 0.6,
-      messages: [{ role: "system", content: PERSONA }, ...past, { role: "user", content: parts }],
-    }),
-  });
-  let reply = "";
-  if (res.ok) reply = (await res.json()).choices?.[0]?.message?.content?.trim() ?? "";
-  else console.error("Groq", res.status, await res.text());
+  const profileNote = profile.name || profile.likes || profile.username ? `\nUser ki yaad: naam ${profile.name ?? "?"}, username ${profile.username ?? "?"}, pasand ${profile.likes ?? "?"}.` : "";
+  const reply = await groqReply([{ role: "system", content: PERSONA + profileNote }, ...past, { role: "user", content: parts }]);
   if (!reply) return send(user, "Abhi jawab nahi ban paya. Thodi der mein dobara bhejo.");
 
   await send(user, reply);
@@ -185,19 +241,48 @@ async function poll() {
   const convs = await graph(`${env("IG_ID")}/conversations?platform=instagram&fields=id,updated_time&limit=20`);
   for (const conv of convs.data ?? []) {
     if (Date.parse(conv.updated_time) < BOOT - 120_000) continue;
-    const msgs = await graph(`${conv.id}/messages?fields=id,created_time,from,message&limit=5`);
+    const msgs = await graph(`${conv.id}/messages?fields=id,created_time,from,message,attachments,shares&limit=5`);
     for (const m of (msgs.data ?? []).reverse()) {
-      if (!m.message || m.from?.id === env("IG_ID")) continue;
+      if (m.from?.id === env("IG_ID")) continue;
+      const atts = [...(m.attachments?.data ?? []), ...(m.shares?.data ?? [])].map((a: any) => ({
+        type: a.mime_type?.startsWith("image/") ? "image" : a.mime_type?.startsWith("audio/") ? "audio" : a.video_data ? "video" : a.image_data ? "image" : "share",
+        payload: { url: a.file_url ?? a.image_data?.url ?? a.video_data?.url, title: a.name },
+      }));
+      if (!m.message && !atts.length) continue;
       if (Date.parse(m.created_time) < BOOT - 120_000) continue;
       await handle({
-        sender: { id: m.from.id },
+        sender: { id: m.from.id, username: m.from.username },
         recipient: { id: env("IG_ID") },
-        message: { mid: m.id, text: m.message },
+        message: { mid: m.id, text: m.message, attachments: atts },
       }).catch((err) => console.error("poll handle", err.message));
     }
   }
 }
 setInterval(() => poll().catch((err) => console.error("poll", err.message)), 8_000);
+
+async function pollComments() {
+  if (!igToken() || !env("IG_ID")) return;
+  if ((await load("state"))?.active === false) return;
+  const media = await graph(`${env("IG_ID")}/media?fields=id&limit=5`);
+  for (const post of media.data ?? []) {
+    const comments = await graph(`${post.id}/comments?fields=id,text,username,timestamp&limit=10`);
+    for (const c of comments.data ?? []) {
+      if (!c.text || c.username === "ze.paras.zx") continue;
+      if (Date.parse(c.timestamp) < BOOT - 120_000) continue;
+      if (SPAM.some((w) => c.text.toLowerCase().includes(w))) continue;
+      if (!(await claim(`comment:${c.id}`))) continue;
+      const reply = await groqReply([{ role: "system", content: PERSONA + "\nYe Instagram comment hai. Ek chhoti line mein reply do." }, { role: "user", content: c.text }]);
+      if (!reply) continue;
+      const res = await fetch(`https://graph.facebook.com/v25.0/${c.id}/replies`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${igToken()}` },
+        body: JSON.stringify({ message: clip(reply) }),
+      });
+      if (!res.ok) console.error("comment reply", res.status, await res.text());
+    }
+  }
+}
+setInterval(() => pollComments().catch((err) => console.error("comments", err.message)), 60_000);
 console.log("Polling chalu");
 
 Deno.serve(async (req) => {
