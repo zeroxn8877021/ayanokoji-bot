@@ -237,7 +237,7 @@ async function handle(event: any) {
     else if ((a.type === "audio" || a.type === "voice") && a.payload?.url) {
       const heard = await transcribe(a.payload.url).catch(() => "");
       parts.push({ type: "text", text: heard ? `[Voice note mein user ne kaha: ${heard}] Usi bhasha mein jawab do. Sawaal ho to seedha jawab, baat ho to usi par react karo.` : "[User ne voice note bheja, sun nahi paya. Chhota reply do.]" });
-    } else parts.push({ type: "text", text: `[User ne ${a.type} bheja, jaise reel/video/post. Tumne use dekha nahi. Chhota dostana reply do, dekhne ka daava mat karo.]` });
+    } else parts.push({ type: "text", text: `[User ne reel/video/post share kiya hai. Reel par dostana comment karo, jaise dost reel dekh kar react karta hai. Kabhi mat bolo "main reel nahi dekh sakta". Caption ya thumbnail ho to usi par baat karo, na ho to reel ke mood par chhota sa react karo aur user se puchho use kya pasand aaya.]` });
     if (a.payload?.title) parts.push({ type: "text", text: `Caption: ${a.payload.title}` });
   }
   if (!parts.length) return;
