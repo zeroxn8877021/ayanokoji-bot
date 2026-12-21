@@ -210,7 +210,7 @@ async function handle(event: any) {
   if (SPAM.some((w) => lower.includes(w))) return;
   const quizAns = await load(`quiz:${user}`);
   if (quizAns && msg.text && !msg.text.startsWith("/")) {
-    await save(`quiz:${user}`, null);
+    await save(`quiz:${user}`, "");
     await send(user, lower.trim() === quizAns ? "Sahi jawab." : `Galat. Sahi jawab: ${quizAns}`);
     return;
   }
