@@ -188,7 +188,7 @@ async function handle(event: any) {
   await save(`stats:${day}`, { count: stats.count + 1, users: [...new Set([...stats.users, user])] });
   if (!(await load(`seen:${user}`))) {
     await save(`seen:${user}`, Date.now());
-    await send(user, "Salaam. Main Paras Bot hoon, Paras Sharma ne banaya hai. Bolo, kya kaam hai?");
+    await send(user, "Salaam! Mera naam Paras Bot hai. Mujhe Paras Sharma ne banaya hai. Bolo, kya kaam hai?");
   }
   const profile = (await load(`profile:${user}`)) ?? {};
   const nameMatch = (msg.text ?? "").match(/mera naam\s+([a-zA-Z]+)/i);
