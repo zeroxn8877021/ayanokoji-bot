@@ -201,7 +201,14 @@ async function handle(event: any) {
   }
 
   const user = event.sender.id;
-  // Instagram commands hataye gaye: control sirf Telegram se hoga.
+  if (msg.text?.trim().toLowerCase().startsWith("/message")) {
+    const body = msg.text.trim().slice(8).trim();
+    if (!body) { await send(user, "Owner ko message bhejna hai to yaha type karo:\n/message tumhari baat yaha likho"); return; }
+    const inbox = (await load("owner_inbox")) ?? [];
+    await save("owner_inbox", [...inbox, { user, username: event.sender?.username ?? "", text: body, at: Date.now() }].slice(-100));
+    await send(user, "Tumhara message owner Paras Sharma tak pahuncha diya hai.");
+    return;
+  }
   if ((await load("state"))?.active === false) return;
   if (((await load(`pause:${user}`)) ?? 0) > Date.now()) return;
 
@@ -355,12 +362,16 @@ async function tgPoll() {
     if (text === "/on") { st.active = true; await save("state", st); await tgCall("sendMessage", { chat_id: chat, text: "Bot ON hai." }); }
     else if (text === "/off") { st.active = false; await save("state", st); await tgCall("sendMessage", { chat_id: chat, text: "Bot OFF hai." }); }
     else if (text === "/status") await tgCall("sendMessage", { chat_id: chat, text: st.active ? "Bot ON hai." : "Bot OFF hai." });
+    else if (text === "/messages") {
+      const inbox = (await load("owner_inbox")) ?? [];
+      await tgCall("sendMessage", { chat_id: chat, text: inbox.length ? inbox.slice(-10).map((m: any) => `${m.username || m.user}: ${m.text}`).join("\n") : "Koi message nahi hai." });
+    }
     else if (text === "/report") {
       const s = (await load(`stats:${new Date().toISOString().slice(0, 10)}`)) ?? { count: 0, users: [] };
       await tgCall("sendMessage", { chat_id: chat, text: `Aaj ki report: ${s.count} message, ${s.users.length} user. Bot ${st.active ? "ON" : "OFF"} hai.` });
     }
     else if (text === "/help" || text === "/start")
-      await tgCall("sendMessage", { chat_id: chat, text: "Paras Bot Telegram Control\n/on - bot chalu\n/off - bot band\n/status - on ya off\n/report - aaj ki report\n/help - ye list" });
+      await tgCall("sendMessage", { chat_id: chat, text: "Paras Bot Telegram Control\n/on - bot chalu\n/off - bot band\n/status - on ya off\n/report - aaj ki report\n/messages - owner ke message\n/help - ye list" });
     else await tgCall("sendMessage", { chat_id: chat, text: "Samajh nahi aaya. /help likho." });
   }
 }
