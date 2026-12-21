@@ -218,10 +218,12 @@ async function handle(event: any) {
   }
   for (const a of msg.attachments ?? []) {
     const photo = a.type === "image" && a.payload?.url ? await loadPhoto(a.payload.url).catch(() => null) : null;
-    if (photo) parts.push(photo);
+    const preview = !photo && a.payload?.preview ? await loadPhoto(a.payload.preview).catch(() => null) : null;
+    if (photo) { parts.push(photo); parts.push({ type: "text", text: "[Photo ko dhyan se dekho: kya dikh raha hai, text ho to padho, mood samjho, phir usi par specific reply do. Generic reply mat do.]" }); }
+    else if (preview) { parts.push(preview); parts.push({ type: "text", text: "[Ye reel/video ki thumbnail photo hai. Poori reel nahi dekhi, sirf thumbnail aur caption se samjho. Thumbnail par specific comment karo, poori reel dekhne ka daava mat karo.]" }); }
     else if ((a.type === "audio" || a.type === "voice") && a.payload?.url) {
       const heard = await transcribe(a.payload.url).catch(() => "");
-      parts.push({ type: "text", text: heard ? `[Voice note mein user ne kaha: ${heard}] Iska jawab do.` : "[User ne voice note bheja, sun nahi paya. Chhota reply do.]" });
+      parts.push({ type: "text", text: heard ? `[Voice note mein user ne kaha: ${heard}] Usi bhasha mein jawab do. Sawaal ho to seedha jawab, baat ho to usi par react karo.` : "[User ne voice note bheja, sun nahi paya. Chhota reply do.]" });
     } else parts.push({ type: "text", text: `[User ne ${a.type} bheja, jaise reel/video/post. Tumne use dekha nahi. Chhota dostana reply do, dekhne ka daava mat karo.]` });
     if (a.payload?.title) parts.push({ type: "text", text: `Caption: ${a.payload.title}` });
   }
@@ -262,7 +264,7 @@ async function pollInner() {
       if (m.from?.id === env("IG_ID")) continue;
       const atts = [...(m.attachments?.data ?? []), ...(m.shares?.data ?? [])].map((a: any) => ({
         type: a.mime_type?.startsWith("image/") ? "image" : a.mime_type?.startsWith("audio/") ? "audio" : a.video_data ? "video" : a.image_data ? "image" : "share",
-        payload: { url: a.file_url ?? a.image_data?.url ?? a.video_data?.url, title: a.name },
+        payload: { url: a.file_url ?? a.image_data?.url ?? a.video_data?.url, preview: a.video_data?.preview_url ?? a.image_data?.preview_url, title: a.name ?? a.title },
       }));
       if (!m.message && !atts.length) continue;
       if (Date.parse(m.created_time) < BOOT - 120_000) continue;
