@@ -223,7 +223,7 @@ async function handle(event: any) {
   const stats = (await load(`stats:${day}`)) ?? { count: 0, users: [] };
   await save(`stats:${day}`, { count: stats.count + 1, users: [...new Set([...stats.users, user])] });
   senderAction(user, "mark_seen");
-  reactLove(user, msg.mid); // har ache message par react
+  if (/acha|accha|mast|badhiya|shukriya|thanks|love|❤️|😍|🔥|👍/i.test(msg.text ?? "")) reactLove(user, msg.mid);
   senderAction(user, "typing_on");
   const customers = (await load("customers")) ?? [];
   if (!customers.includes(user)) await save("customers", [...customers, user].slice(-500));
