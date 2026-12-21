@@ -35,7 +35,8 @@ async function poll() {
     else if (text === "/off") { st.active = false; await stateSet(st); await tg("sendMessage", { chat_id: chat, text: "Bot OFF hai." }); }
     else if (text === "/status") await tg("sendMessage", { chat_id: chat, text: st.active ? "Bot ON hai." : "Bot OFF hai." });
     else if (text === "/report") await tg("sendMessage", { chat_id: chat, text: "Report jald aayegi. Abhi status: " + (st.active ? "ON" : "OFF") });
-    else await tg("sendMessage", { chat_id: chat, text: "Paras Bot control. Commands: /on /off /status /report" });
+    else if (text === "/help" || text === "/start") await tg("sendMessage", { chat_id: chat, text: 'Paras Bot Telegram Control\n/on - bot chalu\n/off - bot band\n/status - bot on hai ya off\n/report - aaj ki report\n/help - ye list\n\nInstagram user commands (DM mein):\n/train - practice\n/quiz - chhota quiz\n/mode dost|study|funny - andaaz badlo\n/remind 10 kaam - yaad dilao\n/translate text - Hindi/English\n/summary - purani baat ka summary\n/stop 30 - 30 minute chup\n/start - wapas chalu\n/reset - purani baat hatao' });
+    else await tg("sendMessage", { chat_id: chat, text: "Samajh nahi aaya. /help likho." });
   }
 }
 setInterval(() => poll().catch(() => {}), 3000);
