@@ -337,37 +337,6 @@ setInterval(async () => {
   await save("reminders", all.filter((r: any) => r.at > Date.now()));
   for (const r of due) await send(r.user, `Reminder: ${r.text}`).catch(() => {});
 }, 30_000);
-console.log("Polling chalu");
-
-Deno.serve(async (req) => {
-  const url = new URL(req.url);
-  if (url.pathname.endsWith("/privacy")) {
-    return new Response("Privacy: Ye AI bot reply banane ke liye aapke DM aur photo Groq ko bhejta hai. Haal ki chat history Supabase database mein rehti hai aur /reset se hata sakte hain. Data becha nahi jata. Sampark: owner Paras Sharma ko DM karein.");
-  }
-  if (req.method === "GET" && url.pathname.endsWith("/setup")) return new Response(await setup());
-  if (req.method === "GET") {
-    const token = env("IG_VERIFY_TOKEN");
-    if (token && url.searchParams.get("hub.verify_token") === token) return new Response(url.searchParams.get("hub.challenge"));
-    const missing = NEEDED.filter((k) => (k === "IG_ACCESS_TOKEN" ? !igToken() : !env(k)));
-    return new Response(missing.length ? `Bot deployed. Secrets baaki: ${missing.length}` : "Bot chal raha hai");
-  }
-  const raw = await req.text();
-  const secret = env("META_APP_SECRET");
-  const expected = Buffer.from("sha256=" + createHmac("sha256", secret).update(raw).digest("hex"));
-  const got = Buffer.from(req.headers.get("x-hub-signature-256") ?? "");
-  if (!secret || got.length !== expected.length || !timingSafeEqual(got, expected)) {
-    return new Response("bad signature", { status: 401 });
-  }
-  const events = (JSON.parse(raw).entry ?? []).flatMap((e: any) => e.messaging ?? []);
-  // Meta ko turant ok, kaam peeche
-  const work = (async () => {
-    for (const e of events) await handle(e).catch((err) => console.error(err.message));
-  })();
-  // @ts-ignore Supabase deta hai
-  EdgeRuntime.waitUntil(work);
-  return new Response("ok");
-});
-
 // Telegram control panel: /on /off /status /report /help
 // Token Railway Variables mein TG_BOT_TOKEN naam se dalo.
 let tgOffset = 0;
@@ -399,3 +368,35 @@ async function tgPoll() {
 }
 console.log("Telegram token:", env("TG_BOT_TOKEN") ? "hai" : "nahi hai");
 setInterval(() => tgPoll().catch((e) => console.error("tg", e.message)), 3000);
+
+console.log("Polling chalu");
+
+Deno.serve(async (req) => {
+  const url = new URL(req.url);
+  if (url.pathname.endsWith("/privacy")) {
+    return new Response("Privacy: Ye AI bot reply banane ke liye aapke DM aur photo Groq ko bhejta hai. Haal ki chat history Supabase database mein rehti hai aur /reset se hata sakte hain. Data becha nahi jata. Sampark: owner Paras Sharma ko DM karein.");
+  }
+  if (req.method === "GET" && url.pathname.endsWith("/setup")) return new Response(await setup());
+  if (req.method === "GET") {
+    const token = env("IG_VERIFY_TOKEN");
+    if (token && url.searchParams.get("hub.verify_token") === token) return new Response(url.searchParams.get("hub.challenge"));
+    const missing = NEEDED.filter((k) => (k === "IG_ACCESS_TOKEN" ? !igToken() : !env(k)));
+    return new Response(missing.length ? `Bot deployed. Secrets baaki: ${missing.length}` : "Bot chal raha hai");
+  }
+  const raw = await req.text();
+  const secret = env("META_APP_SECRET");
+  const expected = Buffer.from("sha256=" + createHmac("sha256", secret).update(raw).digest("hex"));
+  const got = Buffer.from(req.headers.get("x-hub-signature-256") ?? "");
+  if (!secret || got.length !== expected.length || !timingSafeEqual(got, expected)) {
+    return new Response("bad signature", { status: 401 });
+  }
+  const events = (JSON.parse(raw).entry ?? []).flatMap((e: any) => e.messaging ?? []);
+  // Meta ko turant ok, kaam peeche
+  const work = (async () => {
+    for (const e of events) await handle(e).catch((err) => console.error(err.message));
+  })();
+  // @ts-ignore Supabase deta hai
+  EdgeRuntime.waitUntil(work);
+  return new Response("ok");
+});
+
