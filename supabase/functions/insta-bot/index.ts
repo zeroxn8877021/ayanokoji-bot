@@ -221,8 +221,7 @@ async function handle(event: any) {
   const reply = await groqReply([{ role: "system", content: PERSONA + profileNote }, ...past, { role: "user", content: parts }]);
   if (!reply) return send(user, "Abhi jawab nahi ban paya. Thodi der mein dobara bhejo.");
 
-  const original = (msg.text ?? "").trim().slice(0, 120) || `[${msg.attachments?.[0]?.type ?? "message"}]`;
-  await send(user, `> ${original}\n${reply}`);
+  await send(user, reply);
   const said = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n") || "[photo bheji]";
   await save(`chat:${user}`, [...past, { role: "user", content: said }, { role: "assistant", content: reply }].slice(-16));
 }
