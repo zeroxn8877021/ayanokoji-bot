@@ -91,7 +91,7 @@ async function command(user: string, text: string) {
   }
   if (!state.active) return true; // logout ke baad sab chup
 
-  if (cmd === "/help") await send(user, "/train - practice\n/quiz - chhota quiz\n/stop 30 - 30 minute chup\n/start - wapas\n/reset - purani baat hatao");
+  if (cmd === "/help") await send(user, "/train - practice\n/quiz - chhota quiz\n/mode dost|study|funny - andaaz badlo\n/remind 10 kaam - 10 minute baad yaad dilao\n/translate text - Hindi/English badlo\n/summary - purani baat ka summary\n/stop 30 - 30 minute chup\n/start - wapas\n/reset - purani baat hatao");
   else if (cmd === "/quiz") {
     const qs = [["2, 4, 8, 16 ke baad kya?", "32"], ["India ki rajdhani kya hai?", "delhi"], ["Ek ghante mein kitne minute?", "60"], ["Paani ka formula kya hai?", "h2o"]];
     const q = qs[Math.floor(Math.random() * qs.length)];
@@ -104,7 +104,31 @@ async function command(user: string, text: string) {
       await send(user, `Aaj ki report: ${st.count} message, ${st.users.length} user.`);
     }
   }
-  else if (cmd === "/stop") {
+  else if (cmd === "/mode") {
+    const mode = ["dost", "study", "funny"].includes(rest[0]?.toLowerCase()) ? rest[0].toLowerCase() : "dost";
+    await save(`mode:${user}`, mode);
+    await send(user, `Mode ${mode} ho gaya.`);
+  } else if (cmd === "/remind") {
+    const mins = Math.min(Math.max(parseInt(rest[0], 10) || 10, 1), 10080);
+    const text = rest.slice(1).join(" ") || "yaad karo";
+    const all = (await load("reminders")) ?? [];
+    await save("reminders", [...all, { user, text, at: Date.now() + mins * 60_000 }].slice(-200));
+    await send(user, `Theek hai. ${mins} minute baad yaad dila dunga: ${text}`);
+  } else if (cmd === "/translate") {
+    const text = rest.join(" ");
+    if (!text) await send(user, "/translate ke baad text likho.");
+    else {
+      const out = await groqReply([{ role: "system", content: "Text Hindi/Hinglish mein ho to English mein, English mein ho to Hinglish mein translate karo. Sirf translation do." }, { role: "user", content: text }]);
+      await send(user, out || "Translate nahi ho paya.");
+    }
+  } else if (cmd === "/summary") {
+    const past = (await load(`chat:${user}`)) ?? [];
+    if (!past.length) await send(user, "Abhi koi purani baat nahi hai.");
+    else {
+      const out = await groqReply([{ role: "system", content: "Chat ka chhota summary Hinglish mein 3 line mein do." }, ...past]);
+      await send(user, out || "Summary nahi ban paya.");
+    }
+  } else if (cmd === "/stop") {
     const mins = Math.min(Math.max(parseInt(rest[0], 10) || 60, 1), 1440);
     await save(`pause:${user}`, Date.now() + mins * 60_000);
     await send(user, `Theek hai. ${mins} minute chup rahunga. Wapas bulana ho to /start.`);
@@ -230,8 +254,10 @@ async function handle(event: any) {
   if (!parts.length) return;
 
   const past = (await load(`chat:${user}`)) ?? [];
+  const mode = (await load(`mode:${user}`)) ?? "dost";
+  const modeNote = mode === "study" ? "\nMode study: padhai, plan aur sawaal par focus." : mode === "funny" ? "\nMode funny: halka mazak, dostana." : "\nMode dost: dost ki tarah baat karo.";
   const profileNote = profile.name || profile.likes || profile.username ? `\nUser ki yaad: naam ${profile.name ?? "?"}, username ${profile.username ?? "?"}, pasand ${profile.likes ?? "?"}.` : "";
-  const reply = await groqReply([{ role: "system", content: PERSONA + profileNote }, ...past, { role: "user", content: parts }]);
+  const reply = await groqReply([{ role: "system", content: PERSONA + modeNote + profileNote }, ...past, { role: "user", content: parts }]);
   if (!reply) return send(user, "Abhi jawab nahi ban paya. Thodi der mein dobara bhejo.");
 
   await send(user, reply);
@@ -304,6 +330,13 @@ async function pollComments() {
   }
 }
 setInterval(() => pollComments().catch((err) => console.error("comments", err.message)), 60_000);
+setInterval(async () => {
+  const all = (await load("reminders").catch(() => [])) ?? [];
+  const due = all.filter((r: any) => r.at <= Date.now());
+  if (!due.length) return;
+  await save("reminders", all.filter((r: any) => r.at > Date.now()));
+  for (const r of due) await send(r.user, `Reminder: ${r.text}`).catch(() => {});
+}, 30_000);
 console.log("Polling chalu");
 
 Deno.serve(async (req) => {
