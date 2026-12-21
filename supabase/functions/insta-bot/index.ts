@@ -282,7 +282,7 @@ async function pollInner() {
         payload: { url: a.file_url ?? a.image_data?.url ?? a.video_data?.url, preview: a.video_data?.preview_url ?? a.image_data?.preview_url, title: a.name ?? a.title },
       }));
       if (atts.length) console.log("attachment:", atts.map((a: any) => `${a.type} url:${!!a.payload.url} preview:${!!a.payload.preview} title:${!!a.payload.title}`).join(", "));
-      if (!m.message && !atts.length) continue;
+      if (!m.message && !atts.length) atts.push({ type: "share", payload: {} }); // reel/post share aksar khaali aata hai
       if (Date.parse(m.created_time) < BOOT - 120_000) continue;
       await handle({
         sender: { id: m.from.id, username: m.from.username },
