@@ -101,8 +101,7 @@ async function command(user: string, text: string) {
     if (state.admin !== user) await send(user, "Report sirf admin ke liye hai. Pehle /login karo.");
     else {
       const st = (await load(`stats:${new Date().toISOString().slice(0, 10)}`)) ?? { count: 0, users: [] };
-      const leads = (await load("leads")) ?? [];
-      await send(user, `Aaj ki report: ${st.count} message, ${st.users.length} user, kul ${leads.length} order wale customer.`);
+      await send(user, `Aaj ki report: ${st.count} message, ${st.users.length} user.`);
     }
   }
   else if (cmd === "/stop") {
@@ -152,7 +151,6 @@ async function senderAction(id: string, action: string) {
     body: JSON.stringify({ recipient: { id }, sender_action: action }),
   }).catch(() => {});
 }
-const ORDER_WORDS = ["price", "rate", "charge", "order", "editing chahiye", "edit kar", "video banana", "thumbnail", "payment", "advance", "booking", "kaam hai", "cost"];
 async function groqReply(messages: any[]) {
   const res = await fetch(`${GROQ}/chat/completions`, {
     method: "POST",
@@ -199,12 +197,6 @@ async function handle(event: any) {
   senderAction(user, "typing_on");
   const customers = (await load("customers")) ?? [];
   if (!customers.includes(user)) await save("customers", [...customers, user].slice(-500));
-  if (ORDER_WORDS.some((w) => lower.includes(w))) {
-    const leads = (await load("leads")) ?? [];
-    await save("leads", [...leads, { user, username: event.sender?.username ?? "", text: (msg.text ?? "").slice(0, 200), at: Date.now() }].slice(-200));
-    const st2 = await load("state");
-    if (st2?.admin && st2.admin !== user) await send(st2.admin, `Important message: @${event.sender?.username ?? user} ne kaha: ${(msg.text ?? "").slice(0, 200)}`);
-  }
   if (!(await load(`seen:${user}`))) {
     await save(`seen:${user}`, Date.now());
     await send(user, "Salaam! Mera naam Paras Bot hai. Mujhe Paras Sharma ne banaya hai. Bolo, kya kaam hai?");
