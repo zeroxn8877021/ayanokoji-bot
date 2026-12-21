@@ -170,7 +170,7 @@ async function handle(event: any) {
   await save(`chat:${user}`, [...past, { role: "user", content: said }, { role: "assistant", content: reply }].slice(-16));
 }
 
-// Webhook na aaye to polling: har 45 second mein naye DM khud check karo.
+// Webhook na aaye to polling: har 12 second mein naye DM khud check karo.
 // claim() dedupe karta hai, is liye webhook aur polling dono se duplicate reply nahi jayega.
 const BOOT = Date.now();
 async function graph(path: string) {
@@ -197,7 +197,7 @@ async function poll() {
     }
   }
 }
-setInterval(() => poll().catch((err) => console.error("poll", err.message)), 45_000);
+setInterval(() => poll().catch((err) => console.error("poll", err.message)), 12_000);
 console.log("Polling chalu");
 
 Deno.serve(async (req) => {
