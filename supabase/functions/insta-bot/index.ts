@@ -206,6 +206,8 @@ async function handle(event: any) {
     if (!body) { await send(user, "Owner ko message bhejna hai to yaha type karo:\n/message tumhari baat yaha likho"); return; }
     const inbox = (await load("owner_inbox")) ?? [];
     await save("owner_inbox", [...inbox, { user, username: event.sender?.username ?? "", text: body, at: Date.now() }].slice(-100));
+    const ownerChat = await load("tg_owner_chat");
+    if (ownerChat && env("TG_BOT_TOKEN")) await tgCall("sendMessage", { chat_id: ownerChat, text: `Owner ke liye message (${event.sender?.username ?? user}): ${body}` }).catch(() => {});
     await send(user, "Tumhara message owner Paras Sharma tak pahuncha diya hai.");
     return;
   }
@@ -358,6 +360,7 @@ async function tgPoll() {
     const text = (u.message?.text || "").trim().toLowerCase();
     const chat = u.message?.chat?.id;
     if (!chat) continue;
+    await save("tg_owner_chat", chat);
     const st = (await load("state")) ?? { active: true, admin: null };
     if (text === "/on") { st.active = true; await save("state", st); await tgCall("sendMessage", { chat_id: chat, text: "Bot ON hai." }); }
     else if (text === "/off") { st.active = false; await save("state", st); await tgCall("sendMessage", { chat_id: chat, text: "Bot OFF hai." }); }
