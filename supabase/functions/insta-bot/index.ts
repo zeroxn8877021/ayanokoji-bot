@@ -168,7 +168,7 @@ async function reactLove(id: string, mid: string) {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${igToken()}` },
     body: JSON.stringify({ recipient: { id }, sender_action: "react", payload: { message_id: mid, reaction: "love" } }),
-  }).catch(() => {});
+  }).then(async (r) => { if (!r.ok) console.error("react", r.status, await r.text()); }).catch((e) => console.error("react", e.message));
 }
 async function senderAction(id: string, action: string) {
   await fetch(`https://graph.facebook.com/v25.0/${env("IG_ID")}/messages`, {
