@@ -397,4 +397,5 @@ async function tgPoll() {
     else await tgCall("sendMessage", { chat_id: chat, text: "Samajh nahi aaya. /help likho." });
   }
 }
-setInterval(() => tgPoll().catch(() => {}), 3000);
+console.log("Telegram token:", env("TG_BOT_TOKEN") ? "hai" : "nahi hai");
+setInterval(() => tgPoll().catch((e) => console.error("tg", e.message)), 3000);
