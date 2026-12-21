@@ -281,6 +281,7 @@ async function pollInner() {
         type: a.mime_type?.startsWith("image/") ? "image" : a.mime_type?.startsWith("audio/") ? "audio" : a.video_data ? "video" : a.image_data ? "image" : "share",
         payload: { url: a.file_url ?? a.image_data?.url ?? a.video_data?.url, preview: a.video_data?.preview_url ?? a.image_data?.preview_url, title: a.name ?? a.title },
       }));
+      if (atts.length) console.log("attachment:", atts.map((a: any) => `${a.type} url:${!!a.payload.url} preview:${!!a.payload.preview} title:${!!a.payload.title}`).join(", "));
       if (!m.message && !atts.length) continue;
       if (Date.parse(m.created_time) < BOOT - 120_000) continue;
       await handle({
@@ -291,7 +292,7 @@ async function pollInner() {
     }
   }
 }
-setInterval(() => poll().catch((err) => console.error("poll", err.message)), 8_000);
+setInterval(() => poll().catch((err) => console.error("poll", err.message)), 4_000);
 
 async function pollComments() {
   if (!igToken() || !env("IG_ID")) return;
