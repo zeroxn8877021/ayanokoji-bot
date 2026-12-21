@@ -91,13 +91,8 @@ async function command(user: string, text: string) {
   }
   if (!state.active) return true; // logout ke baad sab chup
 
-  if (cmd === "/help") await send(user, "/train - practice\n/quiz - chhota quiz\n/mode dost|study|funny - andaaz badlo\n/remind 10 kaam - 10 minute baad yaad dilao\n/translate text - Hindi/English badlo\n/summary - purani baat ka summary\n/stop 30 - 30 minute chup\n/start - wapas\n/reset - purani baat hatao");
-  else if (cmd === "/quiz") {
-    const qs = [["2, 4, 8, 16 ke baad kya?", "32"], ["India ki rajdhani kya hai?", "delhi"], ["Ek ghante mein kitne minute?", "60"], ["Paani ka formula kya hai?", "h2o"]];
-    const q = qs[Math.floor(Math.random() * qs.length)];
-    await save(`quiz:${user}`, q[1]);
-    await send(user, `Quiz: ${q[0]}`);
-  } else if (cmd === "/report") {
+  if (cmd === "/help") await send(user, "/train - practice\n/mode dost|study|funny - andaaz badlo\n/remind 10 kaam - 10 minute baad yaad dilao\n/translate text - Hindi/English badlo\n/summary - purani baat ka summary\n/stop 30 - 30 minute chup\n/start - wapas\n/reset - purani baat hatao");
+  else if (cmd === "/report") {
     if (state.admin !== user) await send(user, "Report sirf admin ke liye hai. Pehle /login karo.");
     else {
       const st = (await load(`stats:${new Date().toISOString().slice(0, 10)}`)) ?? { count: 0, users: [] };
@@ -208,12 +203,6 @@ async function handle(event: any) {
   await save(`rate:${user}`, [...times, Date.now()]);
   const lower = (msg.text ?? "").toLowerCase();
   if (SPAM.some((w) => lower.includes(w))) return;
-  const quizAns = await load(`quiz:${user}`);
-  if (quizAns && msg.text && !msg.text.startsWith("/")) {
-    await save(`quiz:${user}`, "");
-    await send(user, lower.trim() === quizAns ? "Sahi jawab." : `Galat. Sahi jawab: ${quizAns}`);
-    return;
-  }
   const day = new Date().toISOString().slice(0, 10);
   const stats = (await load(`stats:${day}`)) ?? { count: 0, users: [] };
   await save(`stats:${day}`, { count: stats.count + 1, users: [...new Set([...stats.users, user])] });
