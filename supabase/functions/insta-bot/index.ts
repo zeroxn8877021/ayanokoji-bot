@@ -223,7 +223,7 @@ async function handle(event: any) {
 
   await send(user, reply);
   const said = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n") || "[photo bheji]";
-  await save(`chat:${user}`, [...past, { role: "user", content: said }, { role: "assistant", content: reply }].slice(-16));
+  await save(`chat:${user}`, [...past, { role: "user", content: said }, { role: "assistant", content: reply }].slice(-40));
 }
 
 // Webhook na aaye to polling: har 4 second mein naye DM khud check karo.
