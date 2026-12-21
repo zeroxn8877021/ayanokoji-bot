@@ -194,7 +194,7 @@ async function handle(event: any) {
   }
 
   const user = event.sender.id;
-  if (msg.text && (await command(user, msg.text))) return;
+  // Instagram commands hataye gaye: control sirf Telegram se hoga.
   if ((await load("state"))?.active === false) return;
   if (((await load(`pause:${user}`)) ?? 0) > Date.now()) return;
 
