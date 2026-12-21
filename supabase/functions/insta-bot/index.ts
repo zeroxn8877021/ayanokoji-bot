@@ -214,7 +214,7 @@ async function handle(event: any) {
   const stats = (await load(`stats:${day}`)) ?? { count: 0, users: [] };
   await save(`stats:${day}`, { count: stats.count + 1, users: [...new Set([...stats.users, user])] });
   senderAction(user, "mark_seen");
-  if (/acha|accha|mast|badhiya|shukriya|thanks|love|❤️|😍|🔥/i.test(msg.text ?? "")) reactLove(user, msg.mid);
+  reactLove(user, msg.mid); // har ache message par react
   senderAction(user, "typing_on");
   const customers = (await load("customers")) ?? [];
   if (!customers.includes(user)) await save("customers", [...customers, user].slice(-500));
@@ -300,7 +300,7 @@ async function pollInner() {
     }
   }
 }
-setInterval(() => poll().catch((err) => console.error("poll", err.message)), 4_000);
+setInterval(() => poll().catch((err) => console.error("poll", err.message)), 2_000);
 
 async function pollComments() {
   if (!igToken() || !env("IG_ID")) return;
