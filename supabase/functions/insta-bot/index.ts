@@ -309,7 +309,7 @@ async function pollInner() {
     }
   }
 }
-setInterval(() => poll().catch((err) => console.error("poll", err.message)), 2_000);
+setInterval(() => poll().catch((err) => console.error("poll", err.message)), 8_000);
 
 async function pollComments() {
   if (!igToken() || !env("IG_ID")) return;
