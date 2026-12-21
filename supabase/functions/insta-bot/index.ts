@@ -163,6 +163,13 @@ async function linkText(url: string) {
   const html = (await res.text()).slice(0, 200_000);
   return html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 2000);
 }
+async function reactLove(id: string, mid: string) {
+  await fetch(`https://graph.facebook.com/v25.0/${env("IG_ID")}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${igToken()}` },
+    body: JSON.stringify({ recipient: { id }, sender_action: "react", payload: { message_id: mid, reaction: "love" } }),
+  }).catch(() => {});
+}
 async function senderAction(id: string, action: string) {
   await fetch(`https://graph.facebook.com/v25.0/${env("IG_ID")}/messages`, {
     method: "POST",
@@ -207,6 +214,7 @@ async function handle(event: any) {
   const stats = (await load(`stats:${day}`)) ?? { count: 0, users: [] };
   await save(`stats:${day}`, { count: stats.count + 1, users: [...new Set([...stats.users, user])] });
   senderAction(user, "mark_seen");
+  if (/acha|accha|mast|badhiya|shukriya|thanks|love|❤️|😍|🔥/i.test(msg.text ?? "")) reactLove(user, msg.mid);
   senderAction(user, "typing_on");
   const customers = (await load("customers")) ?? [];
   if (!customers.includes(user)) await save("customers", [...customers, user].slice(-500));
