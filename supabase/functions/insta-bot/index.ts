@@ -309,7 +309,7 @@ async function pollInner() {
     }
   }
 }
-setInterval(() => poll().catch((err) => console.error("poll", err.message)), 15_000);
+setInterval(() => poll().catch((err) => console.error("poll", err.message)), 30_000);
 
 async function pollComments() {
   if (!igToken() || !env("IG_ID")) return;
@@ -336,7 +336,7 @@ async function pollComments() {
     }
   }
 }
-setInterval(() => pollComments().catch((err) => console.error("comments", err.message)), 60_000);
+setInterval(() => pollComments().catch((err) => console.error("comments", err.message)), 300_000);
 setInterval(async () => {
   const all = (await load("reminders").catch(() => [])) ?? [];
   const due = all.filter((r: any) => r.at <= Date.now());
