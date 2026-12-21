@@ -367,3 +367,34 @@ Deno.serve(async (req) => {
   EdgeRuntime.waitUntil(work);
   return new Response("ok");
 });
+
+// Telegram control panel: /on /off /status /report /help
+// Token Railway Variables mein TG_BOT_TOKEN naam se dalo.
+let tgOffset = 0;
+async function tgCall(method: string, body: any) {
+  const r = await fetch(`https://api.telegram.org/bot${env("TG_BOT_TOKEN")}/${method}`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json();
+}
+async function tgPoll() {
+  if (!env("TG_BOT_TOKEN")) return;
+  const j = await tgCall("getUpdates", { offset: tgOffset, timeout: 0 });
+  for (const u of j.result ?? []) {
+    tgOffset = u.update_id + 1;
+    const text = (u.message?.text || "").trim().toLowerCase();
+    const chat = u.message?.chat?.id;
+    if (!chat) continue;
+    const st = (await load("state")) ?? { active: true, admin: null };
+    if (text === "/on") { st.active = true; await save("state", st); await tgCall("sendMessage", { chat_id: chat, text: "Bot ON hai." }); }
+    else if (text === "/off") { st.active = false; await save("state", st); await tgCall("sendMessage", { chat_id: chat, text: "Bot OFF hai." }); }
+    else if (text === "/status") await tgCall("sendMessage", { chat_id: chat, text: st.active ? "Bot ON hai." : "Bot OFF hai." });
+    else if (text === "/report") {
+      const s = (await load(`stats:${new Date().toISOString().slice(0, 10)}`)) ?? { count: 0, users: [] };
+      await tgCall("sendMessage", { chat_id: chat, text: `Aaj ki report: ${s.count} message, ${s.users.length} user. Bot ${st.active ? "ON" : "OFF"} hai.` });
+    }
+    else if (text === "/help" || text === "/start")
+      await tgCall("sendMessage", { chat_id: chat, text: "Paras Bot Telegram Control\n/on - bot chalu\n/off - bot band\n/status - on ya off\n/report - aaj ki report\n/help - ye list\n\nInstagram commands: /train /quiz /mode /remind /translate /summary /stop /start /reset" });
+    else await tgCall("sendMessage", { chat_id: chat, text: "Samajh nahi aaya. /help likho." });
+  }
+}
+setInterval(() => tgPoll().catch(() => {}), 3000);
