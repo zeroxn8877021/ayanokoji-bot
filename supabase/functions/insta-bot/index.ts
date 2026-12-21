@@ -362,7 +362,7 @@ async function tgPoll() {
       await tgCall("sendMessage", { chat_id: chat, text: `Aaj ki report: ${s.count} message, ${s.users.length} user. Bot ${st.active ? "ON" : "OFF"} hai.` });
     }
     else if (text === "/help" || text === "/start")
-      await tgCall("sendMessage", { chat_id: chat, text: "Paras Bot Telegram Control\n/on - bot chalu\n/off - bot band\n/status - on ya off\n/report - aaj ki report\n/help - ye list\n\nInstagram commands: /train /quiz /mode /remind /translate /summary /stop /start /reset" });
+      await tgCall("sendMessage", { chat_id: chat, text: "Paras Bot Telegram Control\n/on - bot chalu\n/off - bot band\n/status - on ya off\n/report - aaj ki report\n/help - ye list" });
     else await tgCall("sendMessage", { chat_id: chat, text: "Samajh nahi aaya. /help likho." });
   }
 }
