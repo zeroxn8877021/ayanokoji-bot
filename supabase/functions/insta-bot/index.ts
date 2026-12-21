@@ -226,7 +226,7 @@ async function handle(event: any) {
   await save(`chat:${user}`, [...past, { role: "user", content: said }, { role: "assistant", content: reply }].slice(-16));
 }
 
-// Webhook na aaye to polling: har 8 second mein naye DM khud check karo.
+// Webhook na aaye to polling: har 4 second mein naye DM khud check karo.
 // claim() dedupe karta hai, is liye webhook aur polling dono se duplicate reply nahi jayega.
 const BOOT = Date.now();
 async function graph(path: string) {
@@ -236,8 +236,13 @@ async function graph(path: string) {
   if (!res.ok) throw new Error(`Graph ${res.status} ${await res.text()}`);
   return res.json();
 }
+let polling = false;
 async function poll() {
-  if (!igToken() || !env("IG_ID")) return;
+  if (polling || !igToken() || !env("IG_ID")) return;
+  polling = true;
+  try { await pollInner(); } finally { polling = false; }
+}
+async function pollInner() {
   const convs = await graph(`${env("IG_ID")}/conversations?platform=instagram&fields=id,updated_time&limit=20`);
   for (const conv of convs.data ?? []) {
     if (Date.parse(conv.updated_time) < BOOT - 120_000) continue;
