@@ -170,6 +170,36 @@ async function handle(event: any) {
   await save(`chat:${user}`, [...past, { role: "user", content: said }, { role: "assistant", content: reply }].slice(-16));
 }
 
+// Webhook na aaye to polling: har 45 second mein naye DM khud check karo.
+// claim() dedupe karta hai, is liye webhook aur polling dono se duplicate reply nahi jayega.
+const BOOT = Date.now();
+async function graph(path: string) {
+  const res = await fetch(`https://graph.facebook.com/v25.0/${path}`, {
+    headers: { Authorization: `Bearer ${igToken()}` },
+  });
+  if (!res.ok) throw new Error(`Graph ${res.status} ${await res.text()}`);
+  return res.json();
+}
+async function poll() {
+  if (!igToken() || !env("IG_ID")) return;
+  const convs = await graph(`${env("IG_ID")}/conversations?platform=instagram&fields=id,updated_time&limit=20`);
+  for (const conv of convs.data ?? []) {
+    if (Date.parse(conv.updated_time) < BOOT - 120_000) continue;
+    const msgs = await graph(`${conv.id}/messages?fields=id,created_time,from,message&limit=5`);
+    for (const m of (msgs.data ?? []).reverse()) {
+      if (!m.message || m.from?.id === env("IG_ID")) continue;
+      if (Date.parse(m.created_time) < BOOT - 120_000) continue;
+      await handle({
+        sender: { id: m.from.id },
+        recipient: { id: env("IG_ID") },
+        message: { mid: m.id, text: m.message },
+      }).catch((err) => console.error("poll handle", err.message));
+    }
+  }
+}
+setInterval(() => poll().catch((err) => console.error("poll", err.message)), 45_000);
+console.log("Polling chalu");
+
 Deno.serve(async (req) => {
   const url = new URL(req.url);
   if (url.pathname.endsWith("/privacy")) {
