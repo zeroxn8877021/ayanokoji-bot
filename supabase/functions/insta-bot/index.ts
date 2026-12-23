@@ -188,11 +188,13 @@ async function senderAction(id: string, action: string) {
     body: JSON.stringify({ recipient: { id }, sender_action: action }),
   }).catch(() => {});
 }
-async function groqReply(messages: any[]) {
+async function groqReply(messages: any[], maxTokens = 220) {
+  const model = env("GROQ_MODEL") || "qwen/qwen3.8-27b";
   const res = await fetch(`${GROQ}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("GROQ_API_KEY")}` },
-    body: JSON.stringify({ model: env("GROQ_MODEL") || "qwen/qwen3.8-27b", reasoning_format: "hidden", temperature: 0.6, max_tokens: 350, messages }),
+    // reasoning band = jawab tez; sirf qwen model par ye setting surakshit hai
+    body: JSON.stringify({ model, ...(model.startsWith("qwen/") ? { reasoning_effort: "none", reasoning_format: "hidden" } : {}), temperature: 0.6, max_tokens: maxTokens, messages }),
   });
   if (!res.ok) { console.error("Groq", res.status, await res.text()); return ""; }
   return (await res.json()).choices?.[0]?.message?.content?.trim() ?? "";
@@ -212,6 +214,7 @@ async function handle(event: any) {
   }
 
   const user = event.sender.id;
+  senderAction(user, "mark_seen"); // seen turant, reply ko nahi rokta
   if (msg.text?.trim().toLowerCase().startsWith("/message")) {
     const body = msg.text.trim().slice(8).trim();
     if (!body) { await send(user, "Owner ko message bhejna hai to yaha type karo:\n/message tumhari baat yaha likho"); return; }
@@ -270,7 +273,7 @@ async function handle(event: any) {
   if (!parts.length) return;
 
   const pastAll = pastRaw ?? [];
-  const past = pastAll.slice(-16); // prompt chhota = tez, store poori 40 rehti hai
+  const past = pastAll.slice(-12); // prompt chhota = tez, store poori 40 rehti hai
   const mode = modeRaw ?? "dost";
   const modeNote = mode === "study" ? "\nMode study: padhai, plan aur sawaal par focus." : mode === "funny" ? "\nMode funny: halka mazak, dostana." : "\nMode dost: dost ki tarah baat karo.";
   const profileNote = profile.name || profile.likes || profile.username ? `\nUser ki yaad: naam ${profile.name ?? "?"}, username ${profile.username ?? "?"}, pasand ${profile.likes ?? "?"}.` : "";
@@ -282,7 +285,7 @@ async function handle(event: any) {
   save(`chat:${user}`, [...pastAll, { role: "user", content: said }, { role: "assistant", content: reply }].slice(-40)).catch(() => {});
 }
 
-// Webhook na aaye to polling: har 5 second, unchanged chat par sirf 1 Graph call. Limit aaye to auto-backoff.
+// Webhook na aaye to polling: har 3 second, unchanged chat par sirf 1 Graph call. Limit aaye to auto-backoff.
 // claim() dedupe karta hai, is liye webhook aur polling dono se duplicate reply nahi jayega.
 const BOOT = Date.now();
 async function graph(path: string) {
@@ -327,9 +330,9 @@ async function pollInner() {
 }
 (async function pollLoop() {
   for (;;) {
-    const wait = Math.max(5_000, backoffUntil - Date.now());
-    await new Promise((r) => setTimeout(r, wait));
     await poll().catch((err) => console.error("poll", err.message));
+    const wait = Math.max(3_000, backoffUntil - Date.now());
+    await new Promise((r) => setTimeout(r, wait));
   }
 })();
 
@@ -347,7 +350,7 @@ async function pollComments() {
         continue;
       }
       if (!(await claim(`comment:${c.id}`))) continue;
-      const reply = await groqReply([{ role: "system", content: PERSONA + "\nYe Instagram comment hai. Ek chhoti line mein reply do." }, { role: "user", content: c.text }]);
+      const reply = await groqReply([{ role: "system", content: PERSONA + "\nYe Instagram comment hai. Ek chhoti line mein reply do." }, { role: "user", content: c.text }], 80);
       if (!reply) continue;
       const res = await fetch(`https://graph.facebook.com/v25.0/${c.id}/replies`, {
         method: "POST",
