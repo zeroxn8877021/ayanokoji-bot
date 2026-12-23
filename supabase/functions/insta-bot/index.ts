@@ -62,7 +62,7 @@ function clip(text: string) {
   while (Buffer.byteLength(chars.join("")) > 990) chars.pop();
   return chars.join("");
 }
-async function send(id: string, text: string) {
+async function send(id: string, text: string, attempt = 0): Promise<void> {
   const out = clip(text);
   // Echo se pehle likho, taaki bot apne message ko owner ka na samjhe
   load(`sent:${id}`).then((sent) => save(`sent:${id}`, [...(sent ?? []), hash(out)].slice(-20))).catch(() => {});
@@ -71,7 +71,17 @@ async function send(id: string, text: string) {
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${igToken()}` },
     body: JSON.stringify({ recipient: { id }, message: { text: out } }),
   });
-  if (!res.ok) { const t = await res.text(); noteRateLimit(t); throw new Error(`Send ${res.status} ${t}`); }
+  if (!res.ok) {
+    const t = await res.text();
+    // Limit lage to reply kho mat do: backoff ke baad khud dobara bhejo (6 baar tak)
+    if (noteRateLimit(t) && attempt < 6) {
+      const wait = Math.max(5_000, backoffUntil - Date.now()) + 2_000;
+      console.error(`send retry ${attempt + 1} in ${Math.round(wait / 1000)}s`);
+      setTimeout(() => send(id, text, attempt + 1).catch((e) => console.error("send retry fail", e.message)), wait);
+      return;
+    }
+    throw new Error(`Send ${res.status} ${t}`);
+  }
   backoffMs = 60_000;
 }
 
@@ -239,7 +249,7 @@ async function handle(event: any) {
   const day = new Date().toISOString().slice(0, 10);
   load(`stats:${day}`).then((stats) => save(`stats:${day}`, { count: (stats?.count ?? 0) + 1, users: [...new Set([...(stats?.users ?? []), user])] })).catch(() => {});
   if (/acha|accha|mast|badhiya|shukriya|thanks|love|❤️|😍|🔥|👍/i.test(msg.text ?? "")) reactLove(user, msg.mid);
-  senderAction(user, "typing_on");
+  // typing_on call hataya: har Graph call limit ka budget khata hai, seen bacha hai
   if (!seenBefore) {
     save(`seen:${user}`, Date.now()).catch(() => {});
     await send(user, "Salaam! Mera naam Paras Bot hai. Mujhe Paras Sharma ne banaya hai. Bolo, kya kaam hai?");
@@ -285,7 +295,8 @@ async function handle(event: any) {
   save(`chat:${user}`, [...pastAll, { role: "user", content: said }, { role: "assistant", content: reply }].slice(-40)).catch(() => {});
 }
 
-// Webhook na aaye to polling: har 3 second, unchanged chat par sirf 1 Graph call. Limit aaye to auto-backoff.
+// Webhook na aaye to polling: khaali samay 8 second, baatcheet chal rahi ho to 3 second (2 minute tak).
+// 3 second lagataar polling se 2026-12-23 ko limit (#4) lag gaya tha, is liye adaptive rakha hai.
 // claim() dedupe karta hai, is liye webhook aur polling dono se duplicate reply nahi jayega.
 const BOOT = Date.now();
 async function graph(path: string) {
@@ -303,6 +314,7 @@ async function poll() {
 }
 const convSeen = new Map<string, string>();
 const midSeen = new Set<string>();
+let lastActivity = 0; // naya message aaye to kuch der tez polling
 async function pollInner() {
   const convs = await graph(`${env("IG_ID")}/conversations?platform=instagram&fields=id,updated_time&limit=10`);
   for (const conv of convs.data ?? []) {
@@ -320,6 +332,7 @@ async function pollInner() {
       if (atts.length) console.log("attachment:", atts.map((a: any) => `${a.type} url:${!!a.payload.url} preview:${!!a.payload.preview} title:${!!a.payload.title}`).join(", "));
       if (!m.message && !atts.length) continue; // reel/post share par reply nahi
       if (Date.parse(m.created_time) < BOOT - 120_000) continue;
+      lastActivity = Date.now();
       await handle({
         sender: { id: m.from.id, username: m.from.username },
         recipient: { id: env("IG_ID") },
@@ -331,7 +344,8 @@ async function pollInner() {
 (async function pollLoop() {
   for (;;) {
     await poll().catch((err) => console.error("poll", err.message));
-    const wait = Math.max(3_000, backoffUntil - Date.now());
+    const interval = Date.now() - lastActivity < 120_000 ? 3_000 : 8_000;
+    const wait = Math.max(interval, backoffUntil - Date.now());
     await new Promise((r) => setTimeout(r, wait));
   }
 })();
