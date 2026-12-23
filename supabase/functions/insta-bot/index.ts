@@ -6,6 +6,17 @@ import { PERSONA } from "./persona.js";
 const env = (k: string) => Deno.env.get(k) ?? "";
 const NEEDED = ["META_APP_SECRET", "IG_ACCESS_TOKEN", "IG_ID", "IG_VERIFY_TOKEN", "GROQ_API_KEY", "ADMIN_CODE"];
 const GROQ = "https://api.groq.com/openai/v1";
+// Rate limit aaye to khud dheere ho jao, bot band na ho
+let backoffUntil = 0, backoffMs = 60_000;
+function noteRateLimit(text: string) {
+  if (/"code":\s*(4|17|32|613)\b|request limit|rate limit/i.test(text)) {
+    backoffUntil = Date.now() + backoffMs;
+    console.error("rate limit, backoff", backoffMs / 1000, "s");
+    backoffMs = Math.min(backoffMs * 2, 900_000);
+    return true;
+  }
+  return false;
+}
 
 // Token galti se IG_VERIFY_TOKEN mein save ho gaya ho to wahan se lo
 const igToken = () =>
@@ -54,14 +65,14 @@ function clip(text: string) {
 async function send(id: string, text: string) {
   const out = clip(text);
   // Echo se pehle likho, taaki bot apne message ko owner ka na samjhe
-  const sent = (await load(`sent:${id}`)) ?? [];
-  await save(`sent:${id}`, [...sent, hash(out)].slice(-20));
+  load(`sent:${id}`).then((sent) => save(`sent:${id}`, [...(sent ?? []), hash(out)].slice(-20))).catch(() => {});
   const res = await fetch(`https://graph.facebook.com/v25.0/${env("IG_ID")}/messages`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${igToken()}` },
     body: JSON.stringify({ recipient: { id }, message: { text: out } }),
   });
-  if (!res.ok) throw new Error(`Send ${res.status} ${await res.text()}`);
+  if (!res.ok) { const t = await res.text(); noteRateLimit(t); throw new Error(`Send ${res.status} ${t}`); }
+  backoffMs = 60_000;
 }
 
 async function command(user: string, text: string) {
@@ -181,7 +192,7 @@ async function groqReply(messages: any[]) {
   const res = await fetch(`${GROQ}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("GROQ_API_KEY")}` },
-    body: JSON.stringify({ model: env("GROQ_MODEL") || "qwen/qwen3.8-27b", reasoning_format: "hidden", temperature: 0.6, messages }),
+    body: JSON.stringify({ model: env("GROQ_MODEL") || "qwen/qwen3.8-27b", reasoning_format: "hidden", temperature: 0.6, max_tokens: 350, messages }),
   });
   if (!res.ok) { console.error("Groq", res.status, await res.text()); return ""; }
   return (await res.json()).choices?.[0]?.message?.content?.trim() ?? "";
@@ -211,33 +222,32 @@ async function handle(event: any) {
     await send(user, "Tumhara message owner Paras Sharma tak pahuncha diya hai.");
     return;
   }
-  if ((await load("state"))?.active === false) return;
-  if (((await load(`pause:${user}`)) ?? 0) > Date.now()) return;
-
-  const times = ((await load(`rate:${user}`)) ?? []).filter((t: number) => Date.now() - t < 60_000);
+  const [stateNow, pauseUntil, rateRaw, seenBefore, profileRaw, pastRaw, modeRaw] = await Promise.all([
+    load("state"), load(`pause:${user}`), load(`rate:${user}`), load(`seen:${user}`),
+    load(`profile:${user}`), load(`chat:${user}`), load(`mode:${user}`),
+  ]);
+  if (stateNow?.active === false) return;
+  if ((pauseUntil ?? 0) > Date.now()) return;
+  const times = (rateRaw ?? []).filter((t: number) => Date.now() - t < 60_000);
   if (times.length >= 15) return;
-  await save(`rate:${user}`, [...times, Date.now()]);
+  save(`rate:${user}`, [...times, Date.now()]).catch(() => {});
   const lower = (msg.text ?? "").toLowerCase();
   if (SPAM.some((w) => lower.includes(w))) return;
   const day = new Date().toISOString().slice(0, 10);
-  const stats = (await load(`stats:${day}`)) ?? { count: 0, users: [] };
-  await save(`stats:${day}`, { count: stats.count + 1, users: [...new Set([...stats.users, user])] });
-  senderAction(user, "mark_seen");
+  load(`stats:${day}`).then((stats) => save(`stats:${day}`, { count: (stats?.count ?? 0) + 1, users: [...new Set([...(stats?.users ?? []), user])] })).catch(() => {});
   if (/acha|accha|mast|badhiya|shukriya|thanks|love|❤️|😍|🔥|👍/i.test(msg.text ?? "")) reactLove(user, msg.mid);
   senderAction(user, "typing_on");
-  const customers = (await load("customers")) ?? [];
-  if (!customers.includes(user)) await save("customers", [...customers, user].slice(-500));
-  if (!(await load(`seen:${user}`))) {
-    await save(`seen:${user}`, Date.now());
+  if (!seenBefore) {
+    save(`seen:${user}`, Date.now()).catch(() => {});
     await send(user, "Salaam! Mera naam Paras Bot hai. Mujhe Paras Sharma ne banaya hai. Bolo, kya kaam hai?");
   }
-  const profile = (await load(`profile:${user}`)) ?? {};
+  const profile = profileRaw ?? {};
   const nameMatch = (msg.text ?? "").match(/mera naam\s+([a-zA-Z]+)/i);
   const likeMatch = (msg.text ?? "").match(/mujhe\s+(.{2,40}?)\s+pasand/i);
   if (nameMatch) profile.name = nameMatch[1];
   if (likeMatch) profile.likes = likeMatch[1];
   if (event.sender?.username) profile.username = event.sender.username;
-  await save(`profile:${user}`, profile);
+  save(`profile:${user}`, profile).catch(() => {});
 
   const parts: any[] = [];
   if (msg.text) {
@@ -259,8 +269,9 @@ async function handle(event: any) {
   }
   if (!parts.length) return;
 
-  const past = (await load(`chat:${user}`)) ?? [];
-  const mode = (await load(`mode:${user}`)) ?? "dost";
+  const pastAll = pastRaw ?? [];
+  const past = pastAll.slice(-16); // prompt chhota = tez, store poori 40 rehti hai
+  const mode = modeRaw ?? "dost";
   const modeNote = mode === "study" ? "\nMode study: padhai, plan aur sawaal par focus." : mode === "funny" ? "\nMode funny: halka mazak, dostana." : "\nMode dost: dost ki tarah baat karo.";
   const profileNote = profile.name || profile.likes || profile.username ? `\nUser ki yaad: naam ${profile.name ?? "?"}, username ${profile.username ?? "?"}, pasand ${profile.likes ?? "?"}.` : "";
   const reply = await groqReply([{ role: "system", content: PERSONA + modeNote + profileNote }, ...past, { role: "user", content: parts }]);
@@ -268,17 +279,17 @@ async function handle(event: any) {
 
   await send(user, reply);
   const said = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n") || "[photo bheji]";
-  await save(`chat:${user}`, [...past, { role: "user", content: said }, { role: "assistant", content: reply }].slice(-40));
+  save(`chat:${user}`, [...pastAll, { role: "user", content: said }, { role: "assistant", content: reply }].slice(-40)).catch(() => {});
 }
 
-// Webhook na aaye to polling: har 4 second mein naye DM khud check karo.
+// Webhook na aaye to polling: har 5 second, unchanged chat par sirf 1 Graph call. Limit aaye to auto-backoff.
 // claim() dedupe karta hai, is liye webhook aur polling dono se duplicate reply nahi jayega.
 const BOOT = Date.now();
 async function graph(path: string) {
   const res = await fetch(`https://graph.facebook.com/v25.0/${path}`, {
     headers: { Authorization: `Bearer ${igToken()}` },
   });
-  if (!res.ok) throw new Error(`Graph ${res.status} ${await res.text()}`);
+  if (!res.ok) { const t = await res.text(); noteRateLimit(t); throw new Error(`Graph ${res.status} ${t}`); }
   return res.json();
 }
 let polling = false;
@@ -287,13 +298,18 @@ async function poll() {
   polling = true;
   try { await pollInner(); } finally { polling = false; }
 }
+const convSeen = new Map<string, string>();
+const midSeen = new Set<string>();
 async function pollInner() {
-  const convs = await graph(`${env("IG_ID")}/conversations?platform=instagram&fields=id,updated_time&limit=20`);
+  const convs = await graph(`${env("IG_ID")}/conversations?platform=instagram&fields=id,updated_time&limit=10`);
   for (const conv of convs.data ?? []) {
     if (Date.parse(conv.updated_time) < BOOT - 120_000) continue;
-    const msgs = await graph(`${conv.id}/messages?fields=id,created_time,from,message,attachments,shares&limit=5`);
+    if (convSeen.get(conv.id) === conv.updated_time) continue; // kuch naya nahi, call bachao
+    convSeen.set(conv.id, conv.updated_time);
+    const msgs = await graph(`${conv.id}/messages?fields=id,created_time,from,message,attachments,shares&limit=3`);
     for (const m of (msgs.data ?? []).reverse()) {
-      if (m.from?.id === env("IG_ID")) continue;
+      if (m.from?.id === env("IG_ID") || midSeen.has(m.id)) continue;
+      midSeen.add(m.id); if (midSeen.size > 500) midSeen.clear();
       const atts = [...(m.attachments?.data ?? []), ...(m.shares?.data ?? [])].map((a: any) => ({
         type: a.mime_type?.startsWith("image/") ? "image" : a.mime_type?.startsWith("audio/") ? "audio" : a.video_data ? "video" : a.image_data ? "image" : "share",
         payload: { url: a.file_url ?? a.image_data?.url ?? a.video_data?.url, preview: a.video_data?.preview_url ?? a.image_data?.preview_url, title: a.name ?? a.title },
@@ -309,7 +325,13 @@ async function pollInner() {
     }
   }
 }
-setInterval(() => poll().catch((err) => console.error("poll", err.message)), 30_000);
+(async function pollLoop() {
+  for (;;) {
+    const wait = Math.max(5_000, backoffUntil - Date.now());
+    await new Promise((r) => setTimeout(r, wait));
+    await poll().catch((err) => console.error("poll", err.message));
+  }
+})();
 
 async function pollComments() {
   if (!igToken() || !env("IG_ID")) return;
